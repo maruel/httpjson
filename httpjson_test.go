@@ -185,6 +185,43 @@ func TestClient_Post_error_url(t *testing.T) {
 	}
 }
 
+func TestError_header(t *testing.T) {
+	t.Parallel()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "30")
+		w.WriteHeader(http.StatusTooManyRequests)
+		if _, err := w.Write([]byte("slow down")); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	check := func(t *testing.T, err error) {
+		t.Helper()
+		herr, ok := errors.AsType[*Error](err)
+		if !ok {
+			t.Fatalf("got %v, want *Error", err)
+		}
+		if got := herr.Header.Get("Retry-After"); got != "30" {
+			t.Errorf("Retry-After = %q, want 30", got)
+		}
+	}
+	t.Run("Get", func(t *testing.T) {
+		t.Parallel()
+		var out map[string]any
+		check(t, DefaultClient.Get(t.Context(), ts.URL, nil, &out))
+	})
+	t.Run("DecodeResponse", func(t *testing.T) {
+		t.Parallel()
+		resp, err := DefaultClient.GetRequest(t.Context(), ts.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out map[string]any
+		_, err = DecodeResponse(resp, &out)
+		check(t, err)
+	})
+}
+
 func TestDecodeJSON(t *testing.T) {
 	var out struct {
 		Output string `json:"output"`

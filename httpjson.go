@@ -141,7 +141,7 @@ func (c *Client) decodeResponse(resp *http.Response, out any) error {
 		return fmt.Errorf("failed to read server response: %w", err)
 	}
 	if err = decodeJSON(b, out, c.Lenient); err != nil {
-		return errors.Join(err, &Error{ResponseBody: b, StatusCode: resp.StatusCode, Status: resp.Status, PrintBody: true})
+		return errors.Join(err, &Error{ResponseBody: b, StatusCode: resp.StatusCode, Status: resp.Status, Header: resp.Header, PrintBody: true})
 	}
 	return nil
 }
@@ -175,7 +175,7 @@ func DecodeResponse(resp *http.Response, out ...any) (int, error) {
 	}
 	if len(errs) != 0 || resp.StatusCode >= 400 {
 		// Include the body in case of error so the user can diagnose.
-		errs = append(errs, &Error{ResponseBody: b, StatusCode: resp.StatusCode, Status: resp.Status, PrintBody: len(errs) != 0})
+		errs = append(errs, &Error{ResponseBody: b, StatusCode: resp.StatusCode, Status: resp.Status, Header: resp.Header, PrintBody: len(errs) != 0})
 	}
 	return res, errors.Join(errs...)
 }
@@ -387,7 +387,9 @@ type Error struct {
 	ResponseBody []byte
 	StatusCode   int
 	Status       string
-	PrintBody    bool
+	// Header is the response headers, such as Retry-After.
+	Header    http.Header
+	PrintBody bool
 }
 
 // Error implements error, returning "http <status code>".
