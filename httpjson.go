@@ -17,19 +17,19 @@ import (
 	"strings"
 )
 
-// DefaultClient uses http.DefaultClient and refuses unknown fields, returning *UnknownFieldError on them.
+// DefaultClient uses [http.DefaultClient] and refuses unknown fields, returning [*UnknownFieldError] on them.
 var DefaultClient = Client{}
 
 // Client is a JSON REST HTTP client using good default behavior.
 type Client struct {
-	// Client defaults to http.DefaultClient. Override with http.RoundTripper to
+	// Client defaults to [http.DefaultClient]. Override with [http.RoundTripper] to
 	// add functionality. See github.com/maruel/roundtrippers for useful ones
 	// like logging, compression and more!
 	Client *http.Client
 	// Lenient allows unknown fields in the response.
 	//
 	// This inhibits from calling DisallowUnknownFields() on the JSON decoder, which will generally return a
-	// *UnknownFieldError.
+	// [*UnknownFieldError].
 	//
 	// Use this in production so that your client doesn't break when the server
 	// add new fields.
@@ -38,9 +38,9 @@ type Client struct {
 	_ struct{}
 }
 
-// Get simplifies doing an HTTP GET in JSON. Returns *Error on failure.
+// Get simplifies doing an HTTP GET in JSON. Returns [*Error] on failure.
 //
-// It fails on unknown fields in the response, returning *UnknownFieldError on them.
+// It fails on unknown fields in the response, returning [*UnknownFieldError] on them.
 //
 // Buffers response body in memory.
 func (c *Client) Get(ctx context.Context, url string, hdr http.Header, out any) error {
@@ -51,7 +51,7 @@ func (c *Client) Get(ctx context.Context, url string, hdr http.Header, out any) 
 	return c.decodeResponse(resp, out)
 }
 
-// GetRequest simplifies doing an HTTP POST in JSON. Returns *Error on failure.
+// GetRequest simplifies doing an HTTP GET in JSON. Returns [*Error] on failure.
 //
 // It is a shorthand for Request().
 //
@@ -60,9 +60,9 @@ func (c *Client) GetRequest(ctx context.Context, url string, hdr http.Header) (*
 	return c.Request(ctx, "GET", url, hdr, nil)
 }
 
-// Post simplifies doing an HTTP POST in JSON. Returns *Error on failure.
+// Post simplifies doing an HTTP POST in JSON. Returns [*Error] on failure.
 //
-// It fails on unknown fields in the response, returning *UnknownFieldError on them.
+// It fails on unknown fields in the response, returning [*UnknownFieldError] on them.
 //
 // Buffers both post data and response body in memory.
 func (c *Client) Post(ctx context.Context, url string, hdr http.Header, in, out any) error {
@@ -73,7 +73,7 @@ func (c *Client) Post(ctx context.Context, url string, hdr http.Header, in, out 
 	return c.decodeResponse(resp, out)
 }
 
-// PostRequest simplifies doing an HTTP POST in JSON. Returns *Error on failure.
+// PostRequest simplifies doing an HTTP POST in JSON. Returns [*Error] on failure.
 //
 // It initiates the requests and returns the response back for further processing.
 // Buffers post data in memory.
@@ -151,8 +151,8 @@ func (c *Client) decodeResponse(resp *http.Response, out any) error {
 // then closes the response body.
 //
 // Returns the index of which output structured was decoded along joined errors
-// for both json decode failure (*json.UnmarshalTypeError, *json.SyntaxError,
-// *json.InvalidUnmarshalError) and HTTP status code (*Error). Returns
+// for both json decode failure ([*json.UnmarshalTypeError], [*json.SyntaxError],
+// [*json.InvalidUnmarshalError]) and HTTP status code ([*Error]). Returns
 // -1 as the index if no output was decoded.
 //
 // Buffers response body in memory.
@@ -209,7 +209,7 @@ func decodeJSON(b []byte, out any, lenient bool) error {
 	return nil
 }
 
-// FindExtraKeys returns all unknown fields in value as *UnknownFieldError. It runs recursively.
+// FindExtraKeys returns all unknown fields in value as [*UnknownFieldError]. It runs recursively.
 //
 // For best result, value should be either map[string]any or []any.
 func FindExtraKeys(t reflect.Type, value any) []error {

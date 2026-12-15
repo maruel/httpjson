@@ -7,7 +7,6 @@
 package httpjson
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -17,172 +16,131 @@ import (
 	"testing"
 )
 
-func TestClient_Get(t *testing.T) {
+func TestClient(t *testing.T) {
 	t.Parallel()
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_, _ = w.Write([]byte(`{"output":"data"}`))
-	}))
-	defer ts.Close()
-	var out struct {
-		Output string `json:"output"`
-	}
-	c := Client{}
-	err := c.Get(context.Background(), ts.URL, nil, &out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out.Output != "data" {
-		t.Errorf("Unexpected\nwant: %v\ngot:  %v", "data", out.Output)
-	}
-}
-
-func TestClient_Get_header(t *testing.T) {
-	t.Parallel()
-	t.Run("add", func(t *testing.T) {
-		t.Parallel()
+	// serve answers each request with body, after handler checks it.
+	serve := func(t *testing.T, body string, handler func(r *http.Request)) string {
 		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if h := r.Header.Get("X-Test"); h != "value" {
-				t.Errorf("Unexpected\nwant: %v\ngot:  %v", "value", h)
+			if handler != nil {
+				handler(r)
 			}
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			if _, err := w.Write([]byte("null")); err != nil {
+			if _, err := w.Write([]byte(body)); err != nil {
 				t.Error(err)
 			}
 		}))
-		defer ts.Close()
-
-		c := Client{}
-		hdr := http.Header{"X-Test": []string{"value"}}
-		if err := c.Get(context.Background(), ts.URL, hdr, &map[string]string{}); err != nil {
-			t.Fatal(err)
-		}
-	})
-	t.Run("multiple", func(t *testing.T) {
+		t.Cleanup(ts.Close)
+		return ts.URL
+	}
+	t.Run("Get", func(t *testing.T) {
 		t.Parallel()
-		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if v := r.Header.Values("X-Test"); len(v) != 2 || v[0] != "value1" || v[1] != "value2" {
-				t.Errorf("got %q", v)
+		t.Run("valid", func(t *testing.T) {
+			t.Parallel()
+			var out struct {
+				Output string `json:"output"`
 			}
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			if _, err := w.Write([]byte("null")); err != nil {
-				t.Error(err)
+			if err := (&Client{}).Get(t.Context(), serve(t, `{"output":"data"}`, nil), nil, &out); err != nil {
+				t.Fatal(err)
 			}
-		}))
-		defer ts.Close()
-
-		c := Client{}
-		hdr := http.Header{"X-Test": []string{"value1", "value2"}}
-		if err := c.Get(context.Background(), ts.URL, hdr, &map[string]string{}); err != nil {
-			t.Fatal(err)
-		}
+			if out.Output != "data" {
+				t.Errorf("Output = %q, want data", out.Output)
+			}
+		})
+		t.Run("header", func(t *testing.T) {
+			t.Parallel()
+			for name, values := range map[string][]string{"add": {"value"}, "multiple": {"value1", "value2"}} {
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					url := serve(t, "null", func(r *http.Request) {
+						if got := r.Header.Values("X-Test"); !slices.Equal(got, values) {
+							t.Errorf("X-Test = %q, want %q", got, values)
+						}
+					})
+					if err := (&Client{}).Get(t.Context(), url, http.Header{"X-Test": values}, &map[string]string{}); err != nil {
+						t.Fatal(err)
+					}
+				})
+			}
+		})
+		t.Run("error", func(t *testing.T) {
+			t.Parallel()
+			t.Run("url", func(t *testing.T) {
+				t.Parallel()
+				if err := (&Client{}).Get(t.Context(), "bad\x00url", nil, nil); err == nil {
+					t.Fatal("expected error")
+				}
+			})
+			t.Run("bad decode", func(t *testing.T) {
+				t.Parallel()
+				var out struct {
+					Output string `json:"output"`
+				}
+				err := (&Client{}).Get(t.Context(), serve(t, "not json", nil), nil, &out)
+				if _, ok := errors.AsType[*Error](err); !ok {
+					t.Error("expected Error")
+				}
+				if _, ok := errors.AsType[*json.SyntaxError](err); !ok {
+					t.Error("expected json.SyntaxError")
+				}
+				want := "invalid character 'o' in literal null (expecting 'u')\nhttp 200\nnot json"
+				if err == nil || err.Error() != want {
+					t.Errorf("error = %q, want %q", err, want)
+				}
+			})
+			t.Run("unexpected field", func(t *testing.T) {
+				t.Parallel()
+				url := serve(t, `{"output":"data"}`, nil)
+				var out struct {
+					Different string `json:"different"`
+				}
+				c := Client{}
+				err := c.Get(t.Context(), url, nil, &out)
+				if _, ok := errors.AsType[*json.SyntaxError](err); ok {
+					t.Error("unexpected json.SyntaxError")
+				}
+				want := "unknown field *struct { Different string \"json:\\\"different\\\"\" }.output of type string with value \"data\"\nhttp 200\n{\"output\":\"data\"}"
+				if err == nil || err.Error() != want {
+					t.Errorf("error = %q, want %q", err, want)
+				}
+				c.Lenient = true
+				if err := c.Get(t.Context(), url, nil, &out); err != nil {
+					t.Errorf("lenient: %v", err)
+				}
+			})
+		})
 	})
-}
-
-func TestClient_Get_error_url(t *testing.T) {
-	if err := (&Client{}).Get(context.Background(), "bad\x00url", nil, nil); err == nil {
-		t.Fatal("expected error")
-	}
-}
-
-func TestClient_Get_error_bad_decode(t *testing.T) {
-	t.Parallel()
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if _, err := w.Write([]byte(`not json`)); err != nil {
-			t.Error(err)
-		}
-	}))
-	defer ts.Close()
-	var out struct {
-		Output string `json:"output"`
-	}
-	c := Client{}
-	err := c.Get(context.Background(), ts.URL, nil, &out)
-	if err != nil {
-		if _, ok := errors.AsType[*Error](err); !ok {
-			t.Error("expected Error")
-		}
-		if _, ok := errors.AsType[*json.SyntaxError](err); !ok {
-			t.Error("expected json.SyntaxError")
-		}
-		want := "invalid character 'o' in literal null (expecting 'u')\nhttp 200\nnot json"
-		if err.Error() != want {
-			t.Errorf("failed\nwant: %q\ngot:  %q", want, err)
-		}
-	}
-}
-
-func TestClient_Get_error_decode_unexpected_field(t *testing.T) {
-	t.Parallel()
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		if _, err := w.Write([]byte(`{"output":"data"}`)); err != nil {
-			t.Error(err)
-		}
-	}))
-	defer ts.Close()
-
-	var out struct {
-		Different string `json:"different"`
-	}
-	c := Client{}
-	if err := c.Get(context.Background(), ts.URL, nil, &out); err != nil {
-		if herr, ok := errors.AsType[*json.SyntaxError](err); ok {
-			t.Error("unexpected Error", herr)
-		}
-		if jerr, ok := errors.AsType[*json.SyntaxError](err); ok {
-			t.Error("unexpected json.SyntaxError", jerr)
-		}
-		want := "unknown field *struct { Different string \"json:\\\"different\\\"\" }.output of type string with value \"data\"\nhttp 200\n{\"output\":\"data\"}"
-		if got := err.Error(); got != want {
-			t.Errorf("unexpected error\nwant: %q\ngot:  %q", want, got)
-		}
-	}
-
-	// Same but with lenient.
-	c.Lenient = true
-	if err := c.Get(context.Background(), ts.URL, nil, &out); err != nil {
-		t.Error(err)
-	}
-}
-
-//
-
-func TestClient_Post(t *testing.T) {
-	t.Parallel()
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Input string `json:"input"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			t.Error(err)
-		}
-		if in.Input != "data" {
-			t.Errorf("Unexpected\nwant: %v\ngot:  %v", "data", in.Input)
-		}
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_, _ = w.Write([]byte(`{"output":"data"}`))
-	}))
-	defer ts.Close()
-	in := map[string]string{"input": "data"}
-	var out struct {
-		Output string `json:"output"`
-	}
-	c := Client{}
-	err := c.Post(context.Background(), ts.URL, nil, in, &out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out.Output != "data" {
-		t.Errorf("Unexpected\nwant: %v\ngot:  %v", "data", out.Output)
-	}
-}
-
-func TestClient_Post_error_url(t *testing.T) {
-	if err := (&Client{}).Post(context.Background(), "bad\x00url", nil, nil, nil); err == nil {
-		t.Fatal("expected error")
-	}
+	t.Run("Post", func(t *testing.T) {
+		t.Parallel()
+		t.Run("valid", func(t *testing.T) {
+			t.Parallel()
+			url := serve(t, `{"output":"data"}`, func(r *http.Request) {
+				var in struct {
+					Input string `json:"input"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+					t.Error(err)
+				}
+				if in.Input != "data" {
+					t.Errorf("Input = %q, want data", in.Input)
+				}
+			})
+			var out struct {
+				Output string `json:"output"`
+			}
+			if err := (&Client{}).Post(t.Context(), url, nil, map[string]string{"input": "data"}, &out); err != nil {
+				t.Fatal(err)
+			}
+			if out.Output != "data" {
+				t.Errorf("Output = %q, want data", out.Output)
+			}
+		})
+		t.Run("error url", func(t *testing.T) {
+			t.Parallel()
+			if err := (&Client{}).Post(t.Context(), "bad\x00url", nil, nil, nil); err == nil {
+				t.Fatal("expected error")
+			}
+		})
+	})
 }
 
 func TestError_header(t *testing.T) {
@@ -196,7 +154,6 @@ func TestError_header(t *testing.T) {
 	}))
 	t.Cleanup(ts.Close)
 	check := func(t *testing.T, err error) {
-		t.Helper()
 		herr, ok := errors.AsType[*Error](err)
 		if !ok {
 			t.Fatalf("got %v, want *Error", err)
@@ -223,6 +180,7 @@ func TestError_header(t *testing.T) {
 }
 
 func TestDecodeJSON(t *testing.T) {
+	t.Parallel()
 	var out struct {
 		Output string `json:"output"`
 		Extra  string `json:"extra"`
@@ -239,6 +197,7 @@ func TestDecodeJSON(t *testing.T) {
 }
 
 func TestDecodeJSON_error(t *testing.T) {
+	t.Parallel()
 	type NamedNested struct {
 		FieldA string
 		FieldB int
@@ -255,6 +214,7 @@ func TestDecodeJSON_error(t *testing.T) {
 	}
 	example := reflect.TypeFor[Example]()
 	t.Run("root", func(t *testing.T) {
+		t.Parallel()
 		data := map[string]any{
 			"name":    "John",
 			"age":     30,
@@ -267,6 +227,7 @@ func TestDecodeJSON_error(t *testing.T) {
 		}
 	})
 	t.Run("nested", func(t *testing.T) {
+		t.Parallel()
 		data := map[string]any{
 			"Nested": map[string]any{
 				"FieldA": "value",
@@ -281,6 +242,7 @@ func TestDecodeJSON_error(t *testing.T) {
 		}
 	})
 	t.Run("unnamed", func(t *testing.T) {
+		t.Parallel()
 		data := map[string]any{
 			"unnamed_array": []map[string]any{
 				{
@@ -298,6 +260,7 @@ func TestDecodeJSON_error(t *testing.T) {
 }
 
 func TestFindExtraKeys(t *testing.T) {
+	t.Parallel()
 	type Base struct {
 		Name  string `json:"Name"`
 		Value int    `json:"Value"`
@@ -537,6 +500,7 @@ func TestFindExtraKeys(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			if got := FindExtraKeys(tt.t, tt.data); !errorsEqual(got, tt.want) {
 				t.Errorf("failed\nwant: %v\ngot:  %v", tt.want, got)
 			}
