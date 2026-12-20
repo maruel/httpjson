@@ -18,29 +18,6 @@ import (
 	"github.com/maruel/httpjson"
 )
 
-// serverRespondQuestion is an example of a server API implementation that
-// returns different structure based on the input. That happens frequently in
-// servers implemented with dynamic languages (python, ruby, nodejs, etc).
-func serverRespondQuestion(question string) any {
-	switch question {
-	case "weather":
-		return map[string]string{"message": "Comfortable"}
-	default:
-		return map[string]string{"error": "I only answer weather questions", "got": question}
-	}
-}
-
-func handleGet(w http.ResponseWriter, r *http.Request) {
-	out := serverRespondQuestion(r.URL.Query().Get("question"))
-	data, err := json.Marshal(out)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_, _ = w.Write(data)
-}
-
 type authorized struct {
 	transport http.RoundTripper
 	apiKey    string
@@ -166,25 +143,6 @@ func ExampleClient_GetRequest() {
 	// {"error":"I only answer weather questions","got":"life"}
 }
 
-func handlePost(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Question string `json:"question"`
-	}
-	var out any
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-		out = map[string]string{"error": err.Error()}
-	} else {
-		out = serverRespondQuestion(in.Question)
-	}
-	data, err := json.Marshal(out)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_, _ = w.Write(data)
-}
-
 func ExampleClient_Post() {
 	ts := httptest.NewServer(http.HandlerFunc(handlePost))
 	defer ts.Close()
@@ -288,4 +246,46 @@ func ExampleClient_Request() {
 	}
 	// Output:
 	// Success case: done
+}
+
+// serverRespondQuestion is an example of a server API implementation that
+// returns different structure based on the input. That happens frequently in
+// servers implemented with dynamic languages (python, ruby, nodejs, etc).
+func serverRespondQuestion(question string) any {
+	switch question {
+	case "weather":
+		return map[string]string{"message": "Comfortable"}
+	default:
+		return map[string]string{"error": "I only answer weather questions", "got": question}
+	}
+}
+
+func handleGet(w http.ResponseWriter, r *http.Request) {
+	out := serverRespondQuestion(r.URL.Query().Get("question"))
+	data, err := json.Marshal(out)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_, _ = w.Write(data)
+}
+
+func handlePost(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Question string `json:"question"`
+	}
+	var out any
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		out = map[string]string{"error": err.Error()}
+	} else {
+		out = serverRespondQuestion(in.Question)
+	}
+	data, err := json.Marshal(out)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_, _ = w.Write(data)
 }

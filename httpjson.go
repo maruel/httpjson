@@ -180,6 +180,13 @@ func DecodeResponse(resp *http.Response, out ...any) (int, error) {
 	return res, errors.Join(errs...)
 }
 
+// FindExtraKeys returns all unknown fields in value as [*UnknownFieldError]. It runs recursively.
+//
+// For best result, value should be either map[string]any or []any.
+func FindExtraKeys(t reflect.Type, value any) []error {
+	return findExtraKeysGeneric(t, t, value, "")
+}
+
 func decodeJSON(b []byte, out any, lenient bool) error {
 	d := json.NewDecoder(bytes.NewReader(b))
 	if !lenient {
@@ -207,13 +214,6 @@ func decodeJSON(b []byte, out any, lenient bool) error {
 		return err
 	}
 	return nil
-}
-
-// FindExtraKeys returns all unknown fields in value as [*UnknownFieldError]. It runs recursively.
-//
-// For best result, value should be either map[string]any or []any.
-func FindExtraKeys(t reflect.Type, value any) []error {
-	return findExtraKeysGeneric(t, t, value, "")
 }
 
 func findExtraKeysGeneric(root, t reflect.Type, value any, prefix string) []error {
