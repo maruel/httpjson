@@ -2,6 +2,8 @@
 // Use of this source code is governed under the Apache License, Version 2.0
 // that can be found in the LICENSE file.
 
+// JSON REST client: Get/Post, response decoding, unknown-field detection, lenient decoding
+
 // Package httpjson is a deceptively simple JSON REST HTTP client.
 package httpjson
 
